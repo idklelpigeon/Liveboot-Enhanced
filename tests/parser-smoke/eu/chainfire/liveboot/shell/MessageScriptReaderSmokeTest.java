@@ -50,6 +50,18 @@ public final class MessageScriptReaderSmokeTest {
                 check(reader.readLine() == null, "reader did not stop cleanly at EOF");
             }
 
+            File bomFile = new File(directory, "bom.txt");
+            try (FileOutputStream output = new FileOutputStream(bomFile)) {
+                output.write("\uFEFF[clear]\nhello".getBytes(StandardCharsets.UTF_8));
+            }
+            try (MessageScriptReader reader = new MessageScriptReader(bomFile)) {
+                String first = reader.readLine();
+                check("[clear]".equals(first), "UTF-8 BOM was not removed from the first source line");
+                ScriptParser.ScriptLine clear = new ScriptParser.Session().parseLine(first);
+                check(clear != null && clear.isClear, "BOM-prefixed first directive was not parsed");
+                check("hello".equals(reader.readLine()), "BOM handling damaged the next line");
+            }
+
             // Verify the requested 700k+ workload through the same streaming parser used at boot.
             File largeFile = writeLines(new File(directory, "large.txt"), 700_001);
             ScriptParser.Session parser = new ScriptParser.Session();

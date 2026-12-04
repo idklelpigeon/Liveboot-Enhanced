@@ -30,6 +30,7 @@ final class MessageScriptReader implements Closeable {
     private int mLinesRead;
     private boolean mEndOfInput;
     private boolean mSkipLineFeed;
+    private boolean mFirstLine = true;
 
     MessageScriptReader(File file) throws IOException {
         if (file == null || !file.isFile()) {
@@ -104,6 +105,13 @@ final class MessageScriptReader implements Closeable {
             throw new IOException("Message script exceeds 1,000,000 lines");
         }
         mLinesRead++;
+        // UTF-8 files edited or exported by some desktop tools may start with a BOM. It is not
+        // message content and would otherwise prevent a first-line directive such as [clear]
+        // from matching. Strip it once, without affecting any later literal U+FEFF characters.
+        if (mFirstLine) {
+            mFirstLine = false;
+            if (line.length() > 0 && line.charAt(0) == '\uFEFF') return line.substring(1);
+        }
         return line;
     }
 

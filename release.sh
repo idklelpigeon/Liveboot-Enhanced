@@ -4,6 +4,7 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 
 "$ROOT/tests/run-parser-smoke.sh"
+"$ROOT/tests/run-renderer-smoke.sh"
 "$ROOT/tests/run-font-smoke.sh"
 "$ROOT/tests/run-message-limit-smoke.sh"
 "$ROOT/build_module.sh"

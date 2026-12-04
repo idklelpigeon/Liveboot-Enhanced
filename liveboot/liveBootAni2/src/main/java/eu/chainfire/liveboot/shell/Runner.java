@@ -40,6 +40,7 @@ import java.nio.FloatBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -156,7 +157,7 @@ implements
     private Handler mHandler = null;
 
     private long mFirstLine = 0;
-    private int mLinesPassed = 0;
+    private final AtomicInteger mLinesPassed = new AtomicInteger(0);
 
     private volatile long mComplete = 0;
 
@@ -194,10 +195,13 @@ implements
     private int mImageFadeOutMs = 600;
     private boolean mConfiguredImageOnTop = false;
     private volatile boolean mImageOnTop = false;
+    private boolean mScrollFromTop = false;
     private int mConfiguredTextSize = 0;
     private boolean mLineBackground = false;
     // Custom scripts can reveal the already-running original logcat/dmesg stream at [liveboot].
     private volatile boolean mLivebootOutputEnabled = false;
+    // Invalidates log callbacks that began before a rapid [liveboot] on/off transition.
+    private final AtomicInteger mLivebootGeneration = new AtomicInteger(0);
     private volatile int mLivebootColorMode = ScriptParser.LIVEBOOT_ORIGINAL;
     // -1 inherits the global setting, 0 disables backgrounds, 1 enables them for live rows.
     private volatile int mLivebootLineBackgroundMode = -1;
@@ -446,7 +450,7 @@ implements
                     if (line.length() == 0 || line.startsWith("#") || line.startsWith(";")) continue;
                     int split = line.indexOf('=');
                     if (split <= 0) continue;
-                    String key = line.substring(0, split).trim().toLowerCase();
+                    String key = line.substring(0, split).trim().toLowerCase(Locale.ROOT);
                     String value = line.substring(split + 1).trim();
                     try {
                         if ("message".equals(key)) {
@@ -494,6 +498,15 @@ implements
                             mLines = clamp(Integer.parseInt(value), 1, 500);
                         } else if ("wordwrap".equals(key)) {
                             mWordWrap = parseBoolean(value, mWordWrap);
+                        } else if ("scroll_direction".equals(key)) {
+                            if ("top".equalsIgnoreCase(value)) {
+                                mScrollFromTop = true;
+                            } else if ("bottom".equalsIgnoreCase(value)) {
+                                mScrollFromTop = false;
+                            } else {
+                                Logger.d("Invalid scroll_direction '%s'; using bottom", value);
+                                mScrollFromTop = false;
+                            }
                         } else if ("save".equals(key)) {
                             mLogSave = parseBoolean(value, mLogSave);
                         } else if ("logcatcolors".equals(key)) {
@@ -762,6 +775,7 @@ implements
         mHelper = new GLHelper(mWidth, mHeight, GLHelper.getDefaultVMatrix());
         mTextManager = new SpanTextManager(mTextureManager, mHelper, mWidth, mHeight,
                 computeLineHeight(), mConfiguredTypeface, mConfiguredTextSize, mLineBackground);
+        mTextManager.setScrollFromTop(mScrollFromTop);
 
         GLPicture.initGl();
         initImageRenderer();
@@ -846,10 +860,14 @@ implements
             }
             mImageChangePending = false;
         }
-        mTextManager.destroy();
-        mTextManager = null;
-        mTextureManager.destroy();
-        mTextureManager = null;
+        if (mTextManager != null) {
+            mTextManager.destroy();
+            mTextManager = null;
+        }
+        if (mTextureManager != null) {
+            mTextureManager.destroy();
+            mTextureManager = null;
+        }
     }
 
     @Override
@@ -857,8 +875,11 @@ implements
         // In custom-message mode, live log lines must not race or overwrite the message script.
         // onLog() still records output to /cache/liveboot.log when saving is enabled.
         if (mUseCustomMessage && !mLivebootOutputEnabled) return;
+        final int livebootGeneration = mLivebootGeneration.get();
 
-        final String t = text == null ? "" : text;
+        // Log producers may emit tabs, ANSI escapes, carriage returns, or other terminal
+        // controls. Normalize for Canvas while onLog() retains the original unmodified output.
+        final String t = DisplayTextSanitizer.sanitize(text);
         final int c;
         if (mLivebootOutputEnabled && mLivebootColorMode != ScriptParser.LIVEBOOT_ORIGINAL) {
             c = LivebootColorMode.apply(mLivebootColorMode, color, mLivebootColorSequence.getAndIncrement());
@@ -869,6 +890,10 @@ implements
         mHandler.post(new Runnable() {
             @Override
             public void run() {
+                // A [liveboot=off] action can run after this producer posted its line. Re-check
+                // on the handler so already queued output cannot leak back into the custom screen.
+                if (mUseCustomMessage && (!mLivebootOutputEnabled
+                        || mLivebootGeneration.get() != livebootGeneration)) return;
                 if (mTextManager == null) return;
                 long wait = 0L;
                 if (mComplete == 0) {
@@ -877,9 +902,9 @@ implements
                 } else {
                     wait = mComplete;
                 }
-                mLinesPassed++;
+                int linesPassed = mLinesPassed.incrementAndGet();
                 while (SystemClock.elapsedRealtime() - wait < Math.min(LEAD_TIME,
-                        (int) ((float) LEAD_TIME * ((float) mLinesPassed / (float) Math.max(1, mLines))))) {
+                        (int) ((float) LEAD_TIME * ((float) linesPassed / (float) Math.max(1, mLines))))) {
                     try {
                         Thread.sleep(1);
                     } catch (InterruptedException e) {
@@ -1476,6 +1501,7 @@ implements
         }
 
         if (item.isLiveboot) {
+            mLivebootGeneration.incrementAndGet();
             if (item.livebootMode == ScriptParser.LIVEBOOT_OFF) {
                 mLivebootOutputEnabled = false;
                 mLivebootLineBackgroundMode = -1;
@@ -1494,7 +1520,7 @@ implements
             mDisplayedLines.clear();
             mDisplayedHistoryChars = 0;
             mDisplayedHistorySpans = 0;
-            mTextManager.addBlankLines(mLines, mWordWrap);
+            mTextManager.clear();
             Logger.d("Custom message enabled original LiveBoot output (color mode %d)", item.livebootMode);
             return;
         }
@@ -1515,12 +1541,12 @@ implements
             mDisplayedLines.clear();
             mDisplayedHistoryChars = 0;
             mDisplayedHistorySpans = 0;
-            mTextManager.addBlankLines(mLines, mWordWrap);
+            mTextManager.clear();
             return;
         }
 
         if (item.isFill) {
-            mTextManager.addBlankLines(mLines, mWordWrap);
+            mTextManager.fill();
             return;
         }
 
@@ -1653,13 +1679,8 @@ implements
 
     /** Rebuild the visible text buffer after an edit to scripted message history. */
     private void redrawDisplayedLines() {
-        ArrayList<List<TextSpan>> visibleLines = new ArrayList<>(mLines + mDisplayedLines.size());
-        ArrayList<Boolean> backgroundFlags = new ArrayList<>(mLines + mDisplayedLines.size());
-        List<TextSpan> blank = TextSpan.single("", Color.WHITE);
-        for (int i = 0; i < mLines; i++) {
-            visibleLines.add(blank);
-            backgroundFlags.add(false);
-        }
+        ArrayList<List<TextSpan>> visibleLines = new ArrayList<>(mDisplayedLines.size());
+        ArrayList<Boolean> backgroundFlags = new ArrayList<>(mDisplayedLines.size());
         for (DisplayLine line : mDisplayedLines) {
             if (line.spans != null) {
                 visibleLines.add(line.spans);
@@ -1668,6 +1689,7 @@ implements
         }
         boolean[] backgrounds = new boolean[backgroundFlags.size()];
         for (int i = 0; i < backgrounds.length; i++) backgrounds[i] = backgroundFlags.get(i);
+        mTextManager.clear();
         mTextManager.addAll(visibleLines, backgrounds, mWordWrap);
     }
 
@@ -1784,7 +1806,7 @@ implements
             }
         }
         mComplete = SystemClock.elapsedRealtime();
-        mLinesPassed = 0;
+        mLinesPassed.set(0);
         if (!mUseCustomMessage) {
             // Keep the original live-log clearing behavior. For scripted messages, leave
             // the final frame intact during LEAD_TIME so the last line is actually visible.

@@ -109,9 +109,11 @@ public class Logcat {
         "threadtime",
     }; // raw, long, not supported
 
-    private static boolean[] mLevels = new boolean[] { true, true, true, true, true, true, true };
-    private static boolean[] mBuffers = new boolean[] { true, true, true, true, true };
-    private static String mFormat = "brief";
+    // Filters belong to a reader instance. Static mutable arrays caused a second Logcat instance
+    // (or a test/restart in the same process) to inherit another instance's selected filters.
+    private final boolean[] mLevels = new boolean[] { true, true, true, true, true, true, true };
+    private final boolean[] mBuffers = new boolean[] { true, true, true, true, true };
+    private String mFormat = "brief";
 
     private final Shell.Interactive mShell;
     private final OnLineListener mOnLineListener;

@@ -121,6 +121,7 @@ Stock LiveBoot streams kernel and logcat output — useful, but visually flat an
 - **Adjustable text size** — pick a size that reads well on the device's screen without clipping.
 - **Word wrapping** — long lines wrap cleanly instead of being truncated, with a configurable limit.
 - **Configurable line count** — control how many lines are visible at once so layouts stay stable.
+- **Top- or bottom-origin scrolling** — choose the original bottom-up LiveBoot layout or chronological top-to-bottom log flow with `scroll_direction=bottom|top`.
 - **Custom TTF/OTF fonts** — the launcher stages the selected font before starting Java; before constructing the renderer, Java attempts to initialize Android’s preinstalled Typeface map (normally populated during application binding) and then loads the staged font. Loader and initialization errors are recorded, with the bundled `LiveBootMono.ttf` tried before Android monospace. The early-boot initialization path still needs device verification.
 
 ### Configuration surface

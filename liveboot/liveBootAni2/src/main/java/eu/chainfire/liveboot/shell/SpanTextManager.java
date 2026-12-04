@@ -59,6 +59,8 @@ final class SpanTextManager {
     private int mHorizontalPadding;
     private float mBaseline;
     private boolean mWordWrap = true;
+    /** False keeps the original bottom-up LiveBoot layout; true uses chronological top-down flow. */
+    private boolean mScrollFromTop = false;
     private final boolean mLineBackground;
 
     SpanTextManager(GLTextureManager textureManager, GLHelper helper, int width, int height,
@@ -95,8 +97,11 @@ final class SpanTextManager {
             if (width >= 0) mWidth = width;
             if (height >= 0) mHeight = height;
             if (lineHeight > 0) mLineHeight = lineHeight;
+            if (mHeight > 0 && mLineHeight > mHeight) mLineHeight = mHeight;
             mLineHeight = Math.max(1, mLineHeight);
-            mLineCount = Math.max(1, (int) Math.ceil((double) mHeight / mLineHeight));
+            // Only retain complete rows. Using ceil() stores a partly clipped row at one edge,
+            // and the clipped edge changes when the scrolling direction is switched.
+            mLineCount = Math.max(1, mHeight > 0 ? mHeight / mLineHeight : 1);
             applyTextSettings();
             for (Line line : mLines) release(line); // bitmaps are regenerated lazily at the new size
             trim();
@@ -133,6 +138,16 @@ final class SpanTextManager {
         mLock.lock();
         try {
             mWordWrap = wordWrap;
+        } finally {
+            mLock.unlock();
+        }
+    }
+
+    /** Select the edge where the first line is placed and the direction new lines flow. */
+    void setScrollFromTop(boolean scrollFromTop) {
+        mLock.lock();
+        try {
+            mScrollFromTop = scrollFromTop;
         } finally {
             mLock.unlock();
         }
@@ -189,21 +204,28 @@ final class SpanTextManager {
         }
     }
 
-    /** Append blank rows in one critical section for clear/fill directives. */
-    void addBlankLines(int count, boolean wordWrap) {
-        if (count <= 0) return;
-        List<TextSpan> blank = new ArrayList<>(0);
+    /** Clear the visible buffer without inserting directional blank rows. */
+    void clear() {
         mLock.lock();
         try {
-            for (int i = 0; i < count; i++) appendLocked(blank, wordWrap);
-            trim();
+            for (Line line : mLines) release(line);
+            mLines.clear();
         } finally {
             mLock.unlock();
         }
     }
 
-    private void appendLocked(List<TextSpan> spans, boolean wordWrap) {
-        appendLocked(spans, wordWrap, mLineBackground);
+    /** Append one viewport of blank rows, preserving [fill]'s scroll-through behavior. */
+    void fill() {
+        mLock.lock();
+        try {
+            for (int i = 0; i < mLineCount; i++) {
+                mLines.addLast(new Line(new ArrayList<TextSpan>(), false));
+            }
+            trim();
+        } finally {
+            mLock.unlock();
+        }
     }
 
     private void appendLocked(List<TextSpan> spans, boolean wordWrap, boolean lineBackground) {
@@ -407,16 +429,17 @@ final class SpanTextManager {
         mLock.lock();
         try {
             freeGarbage();
-            int top = mHeight - mLineHeight;
-            Iterator<Line> iterator = mLines.descendingIterator();
+            int y = mScrollFromTop ? 0 : mHeight - mLineHeight;
+            Iterator<Line> iterator = mScrollFromTop
+                    ? mLines.iterator() : mLines.descendingIterator();
             while (iterator.hasNext()) {
                 Line line = iterator.next();
                 if (line.spans != null && line.spans.size() > 0) {
                     if (line.bitmap == null) line.bitmap = render(line);
                     if (line.picture == null) line.picture = new GLPicture(mTextureManager, line.bitmap);
-                    mHelper.draw(line.picture, 0, top, mWidth, mLineHeight, GLPicture.AlphaType.IMAGE, alpha);
+                    mHelper.draw(line.picture, 0, y, mWidth, mLineHeight, GLPicture.AlphaType.IMAGE, alpha);
                 }
-                top -= mLineHeight;
+                y += mScrollFromTop ? mLineHeight : -mLineHeight;
             }
         } finally {
             mLock.unlock();
@@ -447,6 +470,10 @@ final class SpanTextManager {
             }
         }
 
+        // breakText()/getTextWidths() determine wrapping, but complex shaping and unusually wide
+        // fallback glyphs can still advance slightly farther when Canvas draws the text. Keep the
+        // text inside the same horizontal content box used by the wrapper.
+        canvas.clipRect(x, 0.0f, Math.max(x, mWidth - mHorizontalPadding), (float) mLineHeight);
         for (int i = 0; i < spanWidths.length; i++) {
             TextSpan span = line.spans.get(i);
             mPaint.setColor(span.color);

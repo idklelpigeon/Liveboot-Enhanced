@@ -1,3 +1,14 @@
+# Unreleased
+
+## Fixed and added
+
+- Added `scroll_direction=top|bottom`; bottom remains the default. Top mode renders the oldest row at the top and appends new rows downward, scrolling older rows off the top.
+- Made screen clears and message-history redraws direction-aware by clearing the actual renderer buffer instead of relying on a screenful of appended blank rows.
+- Clipped rendered text to the same horizontal content bounds used by wrapping, and normalized incoming log rows by removing terminal escape/control sequences, expanding tabs, and bounding unusually large rows.
+- Fixed queued live-log rows appearing after `[liveboot=off]`, made the live-line counter safe across handler/main-loop threads, and isolated Logcat filters per reader instance.
+- Stripped a leading UTF-8 BOM from custom message files so a first-line directive is recognized.
+- Avoided partially clipped text rows at display edges and guarded renderer teardown when initialization fails partway through.
+
 # Changelog
 
 ## Unreleased — smooth image fades

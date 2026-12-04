@@ -115,6 +115,26 @@ grep -Fq 'fadein=milliseconds' "$IMAGE_GUIDE" || {
 grep -Fq 'LIVEBOOT_RAINBOW' "$ROOT/liveboot/liveBootAni2/src/main/java/eu/chainfire/liveboot/shell/ScriptParser.java" || {
     echo "FAIL: scripted LiveBoot output modes are missing" >&2; exit 1;
 }
+# Verify that the new direction setting is wired through configuration, renderer setup,
+# and the LiveBoot toggle path, and that [fill] retains its append-blank-rows semantics.
+grep -Fq '"scroll_direction".equals(key)' "$RUNNER" || {
+    echo "FAIL: scroll_direction is not parsed from module settings" >&2; exit 1;
+}
+grep -Fq 'setScrollFromTop(mScrollFromTop)' "$RUNNER" || {
+    echo "FAIL: configured scroll direction is not applied to the renderer" >&2; exit 1;
+}
+grep -Fq 'mLivebootGeneration.get() != livebootGeneration' "$RUNNER" || {
+    echo "FAIL: queued log output is not invalidated across LiveBoot mode switches" >&2; exit 1;
+}
+grep -Fq 'mTextManager.fill()' "$RUNNER" || {
+    echo "FAIL: [fill] no longer appends blank rows to the visible display" >&2; exit 1;
+}
+grep -Fqx 'scroll_direction=bottom' "$SETTINGS" || {
+    echo "FAIL: the default scroll direction does not preserve original bottom-up behavior" >&2; exit 1;
+}
+grep -Fq 'scroll_direction=top' "$GUIDE" || {
+    echo "FAIL: top-down scrolling is not documented" >&2; exit 1;
+}
 grep -Fq 'linebg=on,3' "$GUIDE" || {
     echo "FAIL: counted line background controls are not documented" >&2; exit 1;
 }

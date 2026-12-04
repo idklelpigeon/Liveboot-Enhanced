@@ -351,6 +351,10 @@ Text size settings:
 - `lines=1` through `500`: number of display rows used when automatic sizing is active. A higher value makes the text smaller/denser.
 - `wordwrap=true`: wrap long lines at spaces when possible.
 - `wordwrap=false`: stop at the available width instead of wrapping.
+- `scroll_direction=bottom`: preserve original LiveBoot flow; the first line starts at the bottom and later lines move upward.
+- `scroll_direction=top`: chronological top-to-bottom flow; the first line starts at the top, later lines appear below it, and older rows scroll off the top when the screen fills.
+
+This setting applies to all overlay text, including scripted messages and output revealed by `[liveboot]`.
 
 ## 13. `settings.conf` reference
 
@@ -374,6 +378,7 @@ The file is `liveboot_custom/config/settings.conf`. Values are read at startup; 
 | `text_size` | `0`–`256` | `0`; automatic sizing |
 | `lines` | `1`–`500` | `100` |
 | `wordwrap` | `true` / `false` | `true` |
+| `scroll_direction` | `bottom`, `top` | `bottom`; bottom-up original flow or top-down chronological flow |
 | `save` | `true` / `false` | `true`; inherited LiveBoot log saving option |
 | `logcatcolors` | `true` / `false` | `true`; inherited logcat color option |
 
@@ -398,6 +403,7 @@ line_background=off
 text_size=0
 lines=100
 wordwrap=true
+scroll_direction=bottom
 save=true
 logcatcolors=true
 ```
